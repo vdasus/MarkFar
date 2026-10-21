@@ -268,10 +268,12 @@ bool SetupColorer(bool enable)
 	return changed;
 }
 
+// Colorer's reload leaves its "Reloading schema library..." box on screen
+// until something redraws it, so the macro redraws Far after the reload.
 void ReloadColorer()
 {
 	MacroSendMacroText m{sizeof(MacroSendMacroText), KMFLAGS_LUA, {},
-		L"if Plugin.Exist(\"D2F36B62-A470-418D-83A3-ED7A3710E5B5\") then Plugin.Call(\"D2F36B62-A470-418D-83A3-ED7A3710E5B5\", \"Settings\", \"Reload\") end"};
+		L"if Plugin.Exist(\"D2F36B62-A470-418D-83A3-ED7A3710E5B5\") then Plugin.Call(\"D2F36B62-A470-418D-83A3-ED7A3710E5B5\", \"Settings\", \"Reload\") far.AdvControl(\"ACTL_REDRAWALL\") end"};
 	Far.MacroControl(&MainGuid, MCTL_SENDSTRING, MSSC_POST, &m);
 }
 
