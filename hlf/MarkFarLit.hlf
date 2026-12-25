@@ -51,6 +51,10 @@ $ #Klavišai peržiūroje#
   #Esc#, #F10#           ^<wrap>Uždaryti peržiūrą. Atvertas failo redaktorius lieka atvertas.
   #F1#                   ^<wrap>Šis žinynas.
 
+  Virtualiuose skydeliuose, pvz., „NetBox“ naudojant SFTP, #F3# ir
+#F11 → MarkFar# atveria kopiją tik skaityti. #F6# neveikia. Norėdami
+redaguoti originalą, paspauskite #Esc#, tada skydelyje paspauskite #F4#.
+
   Pakeitus lango dydį, peržiūra perpiešiama pagal naują plotį.
 
 @Settings
