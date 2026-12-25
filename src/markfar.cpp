@@ -69,7 +69,7 @@ struct Options
 struct View
 {
 	intptr_t id = -1;            // editor id, -1 until the editor shows up
-	std::wstring source;         // the .md file
+	std::wstring source;         // empty for a snapshot from a plugin panel
 	std::wstring temp;           // the .mfview file
 	std::wstring text;           // Markdown the view was rendered from
 	bool wrap = true;
@@ -100,6 +100,7 @@ View* FindById(intptr_t id)
 
 View* FindBySource(const std::wstring& source)
 {
+	if (source.empty()) return nullptr;
 	for (auto& v : Views) if (SamePath(v.source, source)) return &v;
 	return nullptr;
 }
@@ -175,23 +176,28 @@ std::wstring PluginDir()
 	return dir;
 }
 
-std::wstring CurrentPanelFile();
+struct PanelFile
+{
+	std::wstring name;  // full local path or the item name on a plugin panel
+	bool plugin = false;
+	bool temporary = false;
+};
+
+PanelFile CurrentPanelFile();
 bool MacroAdded = false;
 constexpr intptr_t SetupEvent = -1;
 constexpr intptr_t KeyBarF3Event = -2;
 // A left click on the bottom line of the panels: the key bar sends its key
 // straight to the panels, past the F3 macro, so the viewer it opens is replaced.
 bool KeyBarClick = false;
+intptr_t KeyBarViewer = -1;
 
 bool IsMarkdown(const std::wstring& file);
 
 // Condition of the F3 macro: a Markdown file under the cursor in a file panel.
 intptr_t WINAPI F3Condition(void*, FARADDKEYMACROFLAGS)
 {
-	PanelInfo pi{sizeof(PanelInfo)};
-	if (!Far.PanelControl(PANEL_ACTIVE, FCTL_GETPANELINFO, 0, &pi)) return 0;
-	if (pi.PanelType != PTYPE_FILEPANEL || (pi.Flags & PFLAGS_PLUGIN)) return 0;
-	return IsMarkdown(CurrentPanelFile()) ? 1 : 0;
+	return IsMarkdown(CurrentPanelFile().name) ? 1 : 0;
 }
 
 // The macro lives only in memory: MarkFar adds it on every start of Far
@@ -394,12 +400,15 @@ std::wstring FileName(const std::wstring& path)
 	return path.substr(slash == std::wstring::npos ? 0 : slash + 1);
 }
 
-std::wstring TempPath(const std::wstring& source)
+std::wstring TempPath(const std::wstring& source, intptr_t snapshotViewer)
 {
 	wchar_t dir[MAX_PATH + 1]{};   // stays empty if GetTempPathW fails
 	if (GetTempPathW(std::size(dir), dir) > MAX_PATH) dir[0] = L'\0';
 	std::wstring folder = std::wstring(dir) + L"MarkFar";
 	CreateDirectoryW(folder.c_str(), nullptr);
+	// Far may reuse a download path while an older preview is still open.
+	if (snapshotViewer >= 0)
+		return folder + L"\\panel-" + std::to_wstring(GetCurrentProcessId()) + L"-" + std::to_wstring(snapshotViewer) + L".mfview";
 	unsigned hash = 2166136261u;   // FNV-1a: one temp file per source path
 	for (wchar_t ch : Lower(source)) hash = (hash ^ ch) * 16777619u;
 	wchar_t tag[16];
@@ -477,7 +486,7 @@ void OpenEditor(const std::wstring& file, const wchar_t* title, EDITOR_FLAGS ext
 std::wstring PendingSource;
 int PendingSourceLine = 0;
 
-void SetKeyBar(intptr_t id, bool preview)
+void SetKeyBar(intptr_t id, const View* preview)
 {
 	KeyBarLabel preview_labels[] = {
 		{{VK_F2, 0}, Msg(MKeyWrap), Msg(MKeyWrap)},
@@ -487,7 +496,11 @@ void SetKeyBar(intptr_t id, bool preview)
 		{{VK_F6, 0}, Msg(MKeyPreview), Msg(MKeyPreview)},
 	};
 	KeyBarTitles titles{};
-	if (preview) { titles.CountLabels = std::size(preview_labels); titles.Labels = preview_labels; }
+	if (preview)
+	{
+		titles.CountLabels = preview->source.empty() ? 1 : std::size(preview_labels);
+		titles.Labels = preview_labels;
+	}
 	else { titles.CountLabels = std::size(source_labels); titles.Labels = source_labels; }
 	FarSetKeyBarTitles set{sizeof(FarSetKeyBarTitles), &titles};
 	Far.EditorControl(id, ECTL_SETKEYBAR, 0, &set);
@@ -571,9 +584,10 @@ void Rerender(View& v, int topSource)
 
 // Opens the preview of `source`; `text` is its Markdown (from disk or from
 // an open editor), `topSource` the source line to show at the top.
-void OpenPreview(const std::wstring& source, const std::wstring& text, int topSource)
+void OpenPreview(const std::wstring& source, const std::wstring& text, int topSource, intptr_t snapshotViewer = -1)
 {
-	if (View* v = FindBySource(source); v && v->id >= 0)
+	const bool snapshot = snapshotViewer >= 0;
+	if (View* v = snapshot ? nullptr : FindBySource(source); v && v->id >= 0)
 	{
 		// Far changes only the current editor: bring the preview to the front,
 		// re-render once it is current (EE_GOTFOCUS / ProcessSynchroEventW).
@@ -586,8 +600,8 @@ void OpenPreview(const std::wstring& source, const std::wstring& text, int topSo
 	}
 
 	View v;
-	v.source = source;
-	v.temp = TempPath(source);
+	if (!snapshot) v.source = source;
+	v.temp = TempPath(source, snapshotViewer);
 	v.text = text;
 	v.wrap = Opt.wrap;
 	v.width = TextWidth(ScreenWidth());
@@ -595,7 +609,13 @@ void OpenPreview(const std::wstring& source, const std::wstring& text, int topSo
 	RenderView(v);
 	if (!WriteUtf8(v.temp, Join(v.r.lines)))
 	{
+		if (snapshot) DeleteFileW(v.temp.c_str());
 		ShowError(MCannotWrite, v.temp);
+		return;
+	}
+	if (snapshot && !Far.ViewerControl(snapshotViewer, VCTL_QUIT, 0, nullptr))
+	{
+		DeleteFileW(v.temp.c_str());
 		return;
 	}
 	std::erase_if(Views, [&](const View& old) { return old.id < 0 && SamePath(old.temp, v.temp); });
@@ -603,9 +623,14 @@ void OpenPreview(const std::wstring& source, const std::wstring& text, int topSo
 	const std::wstring temp = v.temp;
 	const intptr_t startLine = RenderedLineOf(v, topSource) + 1;
 	Views.push_back(std::move(v));
-	Far.Editor(temp.c_str(), title.c_str(), 0, 0, -1, -1,
+	const intptr_t result = Far.Editor(temp.c_str(), title.c_str(), 0, 0, -1, -1,
 		EF_NONMODAL | EF_IMMEDIATERETURN | EF_LOCKED | EF_DELETEONLYFILEONCLOSE | EF_DISABLEHISTORY | EF_DISABLESAVEPOS,
 		startLine, 1, CP_UTF8);
+	if (snapshot && (result == EEC_OPEN_ERROR || result == EEC_LOADING_INTERRUPTED))
+	{
+		std::erase_if(Views, [&](const View& x) { return x.id < 0 && x.temp == temp; });
+		DeleteFileW(temp.c_str());
+	}
 }
 
 void OpenFile(const std::wstring& path)
@@ -617,6 +642,8 @@ void OpenFile(const std::wstring& path)
 
 void SwitchToSource(View& v)
 {
+	// Only the panel plugin can open a remote file for editing and upload it.
+	if (v.source.empty()) return;
 	const EditorInfo ei = GetEditorInfo(v.id);
 	const int line = SourceLineOf(v, ei.TopScreenLine);
 	PendingSource = v.source;
@@ -660,25 +687,73 @@ std::wstring FullPath(const std::wstring& path)
 	return full;
 }
 
-std::wstring CurrentPanelFile()
+PanelFile CurrentPanelFile()
 {
-	const intptr_t dirSize = Far.PanelControl(PANEL_ACTIVE, FCTL_GETPANELDIRECTORY, 0, nullptr);
-	if (dirSize <= 0) return {};
-	std::vector<char> dirBuf(dirSize);
-	auto* dir = reinterpret_cast<FarPanelDirectory*>(dirBuf.data());
-	dir->StructSize = sizeof(FarPanelDirectory);
-	Far.PanelControl(PANEL_ACTIVE, FCTL_GETPANELDIRECTORY, dirSize, dir);
+	PanelInfo pi{sizeof(PanelInfo)};
+	if (!Far.PanelControl(PANEL_ACTIVE, FCTL_GETPANELINFO, 0, &pi) || pi.PanelType != PTYPE_FILEPANEL) return {};
 
 	const intptr_t itemSize = Far.PanelControl(PANEL_ACTIVE, FCTL_GETCURRENTPANELITEM, 0, nullptr);
 	if (itemSize <= 0) return {};
 	std::vector<char> itemBuf(itemSize);
 	FarGetPluginPanelItem get{sizeof(FarGetPluginPanelItem), static_cast<size_t>(itemSize), reinterpret_cast<PluginPanelItem*>(itemBuf.data())};
-	Far.PanelControl(PANEL_ACTIVE, FCTL_GETCURRENTPANELITEM, 0, &get);
-	if (get.Item->FileAttributes & FILE_ATTRIBUTE_DIRECTORY) return {};
+	if (!Far.PanelControl(PANEL_ACTIVE, FCTL_GETCURRENTPANELITEM, 0, &get)
+		|| !get.Item->FileName || (get.Item->FileAttributes & FILE_ATTRIBUTE_DIRECTORY)) return {};
+	if (pi.Flags & PFLAGS_PLUGIN) return {get.Item->FileName, true, !(pi.Flags & PFLAGS_REALNAMES)};
+
+	const intptr_t dirSize = Far.PanelControl(PANEL_ACTIVE, FCTL_GETPANELDIRECTORY, 0, nullptr);
+	if (dirSize <= 0) return {};
+	std::vector<char> dirBuf(dirSize);
+	auto* dir = reinterpret_cast<FarPanelDirectory*>(dirBuf.data());
+	dir->StructSize = sizeof(FarPanelDirectory);
+	if (!Far.PanelControl(PANEL_ACTIVE, FCTL_GETPANELDIRECTORY, dirSize, dir) || !dir->Name) return {};
 
 	std::wstring path = dir->Name;
 	if (!path.empty() && path.back() != L'\\') path += L'\\';
-	return path + get.Item->FileName;
+	return {path + get.Item->FileName};
+}
+
+void OpenPanelFile()
+{
+	const PanelFile file = CurrentPanelFile();
+	if (file.name.empty()) return;
+	if (!file.plugin) { OpenFile(file.name); return; }
+
+	// Let Far request the file from the panel plugin (OPM_VIEW). CtrlShiftF3
+	// bypasses associations. A failed or cancelled transfer leaves no viewer.
+	MacroSendMacroText m{sizeof(MacroSendMacroText), KMFLAGS_LUA, {},
+		L"if Area.Shell and APanel.Plugin then Keys('CtrlShiftF3') "
+		L"if Area.Viewer then Plugin.Call('68FB4233-2F10-4C2F-8B08-14DDD4EE68F5', 'PanelViewer') end end"};
+	Far.MacroControl(&MainGuid, MCTL_SENDSTRING, MSSC_POST, &m);
+}
+
+void PreviewViewer(intptr_t keyBarViewer)
+{
+	WindowType wt{sizeof(WindowType)};
+	ViewerInfo vi{sizeof(ViewerInfo)};
+	if (!Far.AdvControl(&MainGuid, ACTL_GETWINDOWTYPE, 0, &wt) || wt.Type != WTYPE_VIEWER
+		|| !Far.ViewerControl(-1, VCTL_GETINFO, 0, &vi) || (vi.Options & VOPT_QUICKVIEW)) return;
+	if (keyBarViewer >= 0 && vi.ViewerID != keyBarViewer) return;
+
+	const intptr_t size = Far.ViewerControl(vi.ViewerID, VCTL_GETFILENAME, 0, nullptr);
+	if (size <= 0) return;
+	std::wstring file(size, L'\0');
+	if (!Far.ViewerControl(vi.ViewerID, VCTL_GETFILENAME, size, file.data())) return;
+	file.resize(wcslen(file.c_str()));
+
+	const PanelFile item = CurrentPanelFile();
+	if (keyBarViewer >= 0)
+	{
+		if (!IsMarkdown(item.name)) return;
+		if (item.plugin ? !SamePath(FileName(file), FileName(item.name)) : !SamePath(file, item.name)) return;
+	}
+	else if (!item.plugin) return;
+
+	// The viewer deletes the downloaded file on close. Read it first, keeping
+	// Far's viewer if the file is unreadable or too large for MarkFar.
+	std::wstring text;
+	if (!ReadSource(file, text)) return;
+	if (item.temporary) OpenPreview(file, text, 0, vi.ViewerID);
+	else if (Far.ViewerControl(vi.ViewerID, VCTL_QUIT, 0, nullptr)) OpenPreview(file, text, 0);
 }
 
 bool Configure()
@@ -778,13 +853,15 @@ HANDLE WINAPI OpenW(const OpenInfo* info)
 		break;
 	}
 	case OPEN_PLUGINSMENU:
-		if (const std::wstring file = CurrentPanelFile(); !file.empty()) OpenFile(file);
+		OpenPanelFile();
 		break;
 	case OPEN_FROMMACRO:
 	{
 		const auto* mi = reinterpret_cast<const OpenMacroInfo*>(info->Data);
-		if (mi && mi->Count > 0 && mi->Values[0].Type == FMVT_STRING && std::wstring(mi->Values[0].String) == L"F3")
-			if (const std::wstring file = CurrentPanelFile(); !file.empty()) OpenFile(file);
+		if (!mi || !mi->Count || mi->Values[0].Type != FMVT_STRING) break;
+		const std::wstring command = mi->Values[0].String;
+		if (command == L"F3") OpenPanelFile();
+		else if (command == L"PanelViewer") PreviewViewer(-1);
 		break;
 	}
 	case OPEN_EDITOR:
@@ -827,18 +904,22 @@ intptr_t WINAPI ProcessEditorEventW(const ProcessEditorEventInfo* info)
 			}
 		}
 		if (info->Event == EE_CLOSE)
+		{
+			// Saving a re-wrapped preview can clear Far's delete-on-close flag.
+			if (View* v = FindById(info->EditorID); v && v->source.empty()) DeleteFileW(v->temp.c_str());
 			std::erase_if(Views, [&](const View& x) { return x.id == info->EditorID; });
+		}
 		break;
 	case EE_GOTFOCUS:
 		if (View* v = FindById(info->EditorID))
 		{
-			SetKeyBar(v->id, true);
+			SetKeyBar(v->id, v);
 			if (v->stale) Far.AdvControl(&MainGuid, ACTL_SYNCHRO, 0, reinterpret_cast<void*>(v->id));
 		}
 		else
 		{
 			const std::wstring file = EditorFile(info->EditorID);
-			if (Opt.f6InEditor && IsMarkdown(file)) SetKeyBar(info->EditorID, false);
+			if (Opt.f6InEditor && IsMarkdown(file)) SetKeyBar(info->EditorID, nullptr);
 			if (!PendingSource.empty() && SamePath(file, PendingSource))
 			{
 				SetTop(info->EditorID, PendingSourceLine);
@@ -859,7 +940,7 @@ intptr_t WINAPI ProcessEditorEventW(const ProcessEditorEventInfo* info)
 		if (View* v = FindByTemp(EditorFile(info->EditorID)))
 		{
 			v->id = info->EditorID;
-			SetKeyBar(v->id, true);
+			SetKeyBar(v->id, v);
 			ApplyColors(*v);
 			SetTop(v->id, RenderedLineOf(*v, v->topSource));
 		}
@@ -877,8 +958,7 @@ intptr_t WINAPI ProcessSynchroEventW(const ProcessSynchroEventInfo* info)
 	if (id == SetupEvent) { ApplySetup(); return 0; }
 	if (id == KeyBarF3Event)
 	{
-		Far.ViewerControl(-1, VCTL_QUIT, 0, nullptr);
-		if (const std::wstring file = CurrentPanelFile(); !file.empty()) OpenFile(file);
+		PreviewViewer(KeyBarViewer);
 		return 0;
 	}
 	View* v = FindById(id);
@@ -913,14 +993,8 @@ intptr_t WINAPI ProcessViewerEventW(const ProcessViewerEventInfo* info)
 {
 	if (info->Event != VE_READ || !KeyBarClick) return 0;
 	KeyBarClick = false;
-	if (!F3Condition(nullptr, 0)) return 0;
-	const intptr_t size = Far.ViewerControl(info->ViewerID, VCTL_GETFILENAME, 0, nullptr);
-	if (size <= 0) return 0;
-	std::wstring file(size, L'\0');
-	Far.ViewerControl(info->ViewerID, VCTL_GETFILENAME, size, file.data());
-	file.resize(wcslen(file.c_str()));
-	if (SamePath(file, CurrentPanelFile()))
-		Far.AdvControl(&MainGuid, ACTL_SYNCHRO, 0, reinterpret_cast<void*>(KeyBarF3Event));
+	KeyBarViewer = info->ViewerID;
+	Far.AdvControl(&MainGuid, ACTL_SYNCHRO, 0, reinterpret_cast<void*>(KeyBarF3Event));
 	return 0;
 }
 
