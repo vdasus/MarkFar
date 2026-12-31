@@ -213,6 +213,7 @@ private:
 	// tables
 	struct Cell { Segs segs; MD_ALIGN align; bool head; };
 	std::vector<std::vector<Cell>> rows_;
+	size_t padding_ = 1 << 24;          // columns that unwrapped tables may still take
 	bool inHead_ = false;
 	MD_ALIGN align_ = MD_ALIGN_DEFAULT;
 
@@ -284,7 +285,8 @@ private:
 		for (const auto& s : line)
 		{
 			const int start = static_cast<int>(text.size());
-			text += s.text;
+			// Far would split the line at a CR, stop at a NUL and run others as keys.
+			for (wchar_t ch : s.text) text += ch >= L' ' ? ch : ch == L'\r' ? L' ' : L'\xFFFD';
 			if (s.style && !s.text.empty())
 			{
 				if (!runs.empty() && runs.back().end == start && runs.back().style == s.style) runs.back().end = static_cast<int>(text.size());
@@ -429,6 +431,16 @@ private:
 				--*widest;
 				--total;
 			}
+		else
+		{
+			// Every row is padded to the widest cell: bound the padding, or one
+			// long cell in a table of many rows takes gigabytes.
+			const size_t cap = std::max<size_t>(40, padding_ / (rows_.size() * n));
+			for (int& w : colw) w = static_cast<int>(std::min<size_t>(w, cap));
+			size_t used = 0;
+			for (int w : colw) used += w * rows_.size();
+			padding_ -= std::min(padding_, used);
+		}
 
 		for (size_t r = 0; r < rows_.size(); ++r)
 		{
@@ -685,9 +697,10 @@ private:
 
 	int LeaveSpan(MD_SPANTYPE type, void*)
 	{
+		if (spans_.empty()) return 0;   // md4c 0.6.0 could leave a span it never entered
 		spans_.pop_back();
 		if (type == MD_SPAN_IMG) Add(L"]", S_DIM, cur_);
-		if (type == MD_SPAN_A || type == MD_SPAN_IMG)
+		if ((type == MD_SPAN_A || type == MD_SPAN_IMG) && !hrefs_.empty())
 		{
 			const std::wstring href = hrefs_.back();
 			hrefs_.pop_back();

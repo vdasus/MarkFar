@@ -62,6 +62,13 @@ tar -xJf llvm-mingw-20261006-ucrt-ubuntu-22.04-x86_64.tar.xz && rm llvm-mingw-*.
 Check: `F11` shows "MarkFar" in the plugin menu;
 `F9 → Options → Plugins configuration` lists it.
 
+## Tests
+
+`./build.sh test` builds the plugin and `out/tests.exe`, runs the tests under
+WSL and installs nothing; Far may stay open. The tests check the renderer
+directly and load the built `MarkFar.dll` with a fake Far. The release
+workflow runs them on Windows before it publishes.
+
 ## Colorer scheme (once)
 
 `markfar.hrc` colours code blocks in the preview through Colorer (see

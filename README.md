@@ -80,8 +80,8 @@ notes: [docs/](docs/).
 
 ## Third-party code
 
-- [md4c](https://github.com/mity/md4c) 0.6.0, MIT license
-  (`third_party/md4c`).
+- [md4c](https://github.com/mity/md4c) 0.6.0 with later upstream fixes
+  (commit `f9e5eb2`), MIT license (`third_party/md4c`).
 - Far Manager plugin SDK headers, BSD 3-Clause license (`sdk/`).
 
 ## Authorship

@@ -30,7 +30,8 @@ ones before changing behaviour.
 
 - Build under WSL: `./build.sh` (installs into
   `%APPDATA%\Far Manager\Profile\Plugins\MarkFar`; fails while Far runs —
-  ask the owner to close Far), `./build.sh noinstall` to build only.
+  ask the owner to close Far), `./build.sh noinstall` to build only,
+  `./build.sh test` to build and run the tests.
   `MARKFAR_DEST=<WSL path> ./build.sh` installs elsewhere; the owner's Far is
   portable and loads plugins from its own `Plugins` folder (see memory).
 - `cmd.exe`, `.cmd` and `.bat` are blocked by group policy on the owner's

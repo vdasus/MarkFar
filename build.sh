@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds MarkFar (x64) with llvm-mingw and, under WSL, installs it into the
-# Far user profile. Usage: ./build.sh [noinstall]
+# Far user profile. Usage: ./build.sh [noinstall|test]
+# test: builds out/tests.exe and, under WSL, runs it; installs nothing.
 # Compiler: x86_64-w64-mingw32-clang++ on PATH, or llvm-mingw in ~/.local/opt.
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -24,6 +25,13 @@ for f in hlf/*.hlf; do sed "s/@VERSION@/$VERSION/" "$f" > "$OUT/$(basename "$f")
 echo "Built $OUT/MarkFar.dll $VERSION"
 
 [[ "${1:-}" == noinstall ]] && exit 0
+if [[ "${1:-}" == test ]]; then
+  "$CXX" -std=c++20 -O2 -Wall -Wextra -Wno-missing-field-initializers -municode -DUNICODE -D_UNICODE -Isdk \
+    -static -s -o out/tests.exe tests/tests.cpp src/render.cpp out/obj/md4c.o
+  command -v powershell.exe >/dev/null || { echo "Built out/tests.exe; run it on Windows."; exit 0; }
+  ./out/tests.exe "$(wslpath -w "$PWD/$OUT/MarkFar.dll")"
+  exit
+fi
 command -v powershell.exe >/dev/null || exit 0   # not WSL: build only
 
 # MARKFAR_DEST (a WSL path) overrides the target, e.g. for a portable Far.

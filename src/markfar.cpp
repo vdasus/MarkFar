@@ -193,6 +193,8 @@ bool KeyBarClick = false;
 intptr_t KeyBarViewer = -1;
 
 bool IsMarkdown(const std::wstring& file);
+std::wstring Unquote(std::wstring s);
+std::wstring FullPath(const std::wstring& path);
 
 // Condition of the F3 macro: a Markdown file under the cursor in a file panel.
 intptr_t WINAPI F3Condition(void*, FARADDKEYMACROFLAGS)
@@ -223,6 +225,17 @@ void SetupF3(bool enable)
 	}
 }
 
+// Colorer's own reading of a path setting: quotes removed, variables expanded.
+std::wstring ColorerPath(const std::wstring& setting)
+{
+	const std::wstring path = Unquote(setting);
+	const DWORD n = ExpandEnvironmentStringsW(path.c_str(), nullptr, 0);
+	if (path.empty() || n == 0) return path;
+	std::wstring full(n, L'\0');
+	full.resize(ExpandEnvironmentStringsW(path.c_str(), full.data(), n) - 1);
+	return FullPath(full);
+}
+
 // Points Colorer's "Custom schemas folder (hrc)" at the plugin's hrc folder.
 // If the user already has a custom folder, copies markfar.hrc into it instead.
 // Returns true when Colorer's settings changed (Colorer must reload them).
@@ -240,12 +253,14 @@ bool SetupColorer(bool enable)
 
 	FarSettingsItem item{sizeof(FarSettingsItem), static_cast<size_t>(key), L"UserHrcPath", FST_STRING, {}};
 	std::wstring current;
-	if (Far.SettingsControl(h, SCTL_GET, 0, &item) && item.String) current = item.String;
+	if (Far.SettingsControl(h, SCTL_GET, 0, &item) && item.String) current = ColorerPath(item.String);
 	const std::wstring ours = PluginDir() + L"\\hrc";
-	// A folder that is gone, or the hrc folder of another MarkFar copy (the
-	// plugin was moved), is a stale registration: point Colorer at ours.
+	// The hrc folder of another MarkFar copy (the plugin was moved), present or
+	// gone, is a stale registration: point Colorer at ours. Any other missing
+	// folder is the user's and may only be offline: leave the setting alone.
 	const std::wstring module = Far.ModuleName;
-	const bool stale = !current.empty() && (GetFileAttributesW(current.c_str()) == INVALID_FILE_ATTRIBUTES
+	const std::wstring lower = Lower(current);
+	const bool stale = !current.empty() && ((lower.ends_with(L"\\markfar\\hrc") && GetFileAttributesW(current.c_str()) == INVALID_FILE_ATTRIBUTES)
 		|| GetFileAttributesW((current + L"\\.." + module.substr(module.find_last_of(L'\\'))).c_str()) != INVALID_FILE_ATTRIBUTES);
 
 	bool changed = false;
@@ -678,12 +693,14 @@ std::wstring Unquote(std::wstring s)
 	return s;
 }
 
+// Relative to the panel's folder: Far does not make it the process's current one.
 std::wstring FullPath(const std::wstring& path)
 {
-	const DWORD n = GetFullPathNameW(path.c_str(), 0, nullptr, nullptr);
+	const size_t n = Fsf.ConvertPath(CPM_FULL, path.c_str(), nullptr, 0);
 	if (n == 0) return path;
 	std::wstring full(n, L'\0');
-	full.resize(GetFullPathNameW(path.c_str(), n, full.data(), nullptr));
+	Fsf.ConvertPath(CPM_FULL, path.c_str(), full.data(), n);
+	full.resize(wcslen(full.c_str()));
 	return full;
 }
 
@@ -905,8 +922,8 @@ intptr_t WINAPI ProcessEditorEventW(const ProcessEditorEventInfo* info)
 		}
 		if (info->Event == EE_CLOSE)
 		{
-			// Saving a re-wrapped preview can clear Far's delete-on-close flag.
-			if (View* v = FindById(info->EditorID); v && v->source.empty()) DeleteFileW(v->temp.c_str());
+			// Saving a re-rendered preview clears Far's delete-on-close flag.
+			if (View* v = FindById(info->EditorID); v) DeleteFileW(v->temp.c_str());
 			std::erase_if(Views, [&](const View& x) { return x.id == info->EditorID; });
 		}
 		break;
