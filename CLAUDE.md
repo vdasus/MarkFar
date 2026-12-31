@@ -19,7 +19,10 @@ ones before changing behaviour.
   spaces): restore it.
 - **Commits** are authored as `vdasus <4681649+vdasus@users.noreply.github.com>`
   (set in this repository's `.git/config`). No real name or work e-mail in
-  files or history.
+  files or history. The setting is per clone and the owner uses several
+  computers: before the first commit of a session run `git config user.email`.
+  If it differs, run `git config --local user.email
+  4681649+vdasus@users.noreply.github.com` and tell the owner.
 - **Generated text** (docs, help, comments, commit messages) is in English,
   except the Russian and Lithuanian help and language files.
 
