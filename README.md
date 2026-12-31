@@ -65,6 +65,16 @@ folder.
 Settings: `F9` → `Options` → `Plugins configuration` → `MarkFar`. Help:
 `F1` in the preview, in English, Russian and Lithuanian.
 
+### Files over SSH
+
+On a NetBox SFTP panel, use `F3` or `F11` → `MarkFar`. Far downloads the
+file for viewing. MarkFar keeps a read-only snapshot so you can change the
+wrap or resize the window without downloading it again. To edit, press
+`Esc` and then `F4` on the panel so NetBox can upload your changes. `F6`
+is unavailable in a snapshot.
+
+## Development
+
 Building from source: [docs/dev-install.md](docs/dev-install.md). Design
 notes: [docs/](docs/).
 

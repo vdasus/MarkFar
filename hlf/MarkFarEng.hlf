@@ -50,6 +50,10 @@ searching (#F7#) and copying work; the text cannot be changed.
   #Esc#, #F10#           ^<wrap>Close the preview. An open editor of the file stays open.
   #F1#                   ^<wrap>This help.
 
+  On virtual panels such as NetBox over SFTP, #F3# and #F11 → MarkFar#
+open a read-only snapshot. #F6# is unavailable. To edit the original, press
+#Esc# and then #F4# on the panel.
+
   When the window size changes, the preview is rendered again for the new
 width.
 
