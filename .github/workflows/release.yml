@@ -47,6 +47,7 @@ jobs:
             out/*.zip
             out/*.zip.sha256
             out/tests.exe
+            out/notes.md
             out/MarkFar
           if-no-files-found: error
 
@@ -81,5 +82,5 @@ jobs:
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "$zip" "$zip.sha256" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" "$zip" "$zip.sha256" --title "MarkFar ${GITHUB_REF_NAME}" --generate-notes
+            gh release create "$GITHUB_REF_NAME" "$zip" "$zip.sha256" --title "MarkFar ${GITHUB_REF_NAME}" --notes-file out/notes.md --generate-notes
           fi

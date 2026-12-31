@@ -19,13 +19,16 @@ CC=${CXX%++}
 "$CXX" -std=c++20 -O2 -Wall -Wextra -Wno-missing-field-initializers -municode -DUNICODE -D_UNICODE -Isdk \
   -shared -static -s -o "$OUT/MarkFar.dll" src/*.cpp src/markfar.def out/obj/md4c.o
 mkdir -p "$OUT/hrc" && cp hrc/markfar.hrc "$OUT/hrc/"
-VERSION=$(awk '/MARKFAR_VERSION_(MAJOR|MINOR|PATCH)/ {v = v (v == "" ? "" : ".") $3} END {print v}' src/version.hpp)
+VERSION=$(awk '/MARKFAR_VERSION_(MAJOR|MINOR|PATCH)/ {v = v (v == "" ? "" : ".") $3} END {print v}' src/version.hpp | tr -d '\r')
 cp lng/*.lng "$OUT/"
 for f in hlf/*.hlf; do sed "s/@VERSION@/$VERSION/" "$f" > "$OUT/$(basename "$f")"; done
 echo "Built $OUT/MarkFar.dll $VERSION"
 
 [[ "${1:-}" == noinstall ]] && exit 0
 if [[ "${1:-}" == test ]]; then
+  # Release notes: the section of this version in CHANGELOG.md.
+  tr -d '\r' < CHANGELOG.md | awk -v h="## $VERSION" '/^## / {on = ($0 == h); next} on' > out/notes.md
+  grep -q '[^[:space:]]' out/notes.md || { echo "CHANGELOG.md has no section \"## $VERSION\"."; exit 1; }
   "$CXX" -std=c++20 -O2 -Wall -Wextra -Wno-missing-field-initializers -municode -DUNICODE -D_UNICODE -Isdk \
     -static -s -o out/tests.exe tests/tests.cpp src/render.cpp out/obj/md4c.o
   command -v powershell.exe >/dev/null || { echo "Built out/tests.exe; run it on Windows."; exit 0; }

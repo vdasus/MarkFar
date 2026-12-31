@@ -11,6 +11,12 @@ ones before changing behaviour.
   owner or the repository: PATCH for fixes, MINOR for new features, MAJOR
   for incompatible changes (settings, key bindings, file layout). Note the
   new version in the commit message. Release tags are `v<version>`.
+- **Changelog.** Every version bump adds a section `## <version>` to
+  `CHANGELOG.md` in the same commit, without being asked. Write it for users
+  of the plugin: what was wrong or is new and what they notice, grouped under
+  `### Added`, `### Changed`, `### Fixed`; no commit subjects or internals.
+  CI publishes the section as the release notes; `./build.sh test` and the
+  release fail without it.
 - **Owner's comments in documents.** The owner answers questions inline in
   `docs/*.md`, often in transliterated Russian or rough English. Before every
   push: translate those answers into English, fix spelling and grammar, keep
